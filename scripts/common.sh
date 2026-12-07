@@ -9,7 +9,12 @@ require terraform
 require aws
 tf() { terraform -chdir="$ROOT/terraform" "$@"; }
 outputs() {
+  # Used by deploy.sh, connect.sh and tunnel.sh after calling outputs.
+  # shellcheck disable=SC2034
   INSTANCE_ID="$(tf output -raw instance_id)"
+  # shellcheck disable=SC2034
   REGION="$(tf output -raw region)"
+  # Used by deploy.sh for health checks and printed URLs.
+  # shellcheck disable=SC2034
   URL="$(tf output -raw public_url)"
 }

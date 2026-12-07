@@ -7,6 +7,7 @@ flock -n 9 || exit 1
 rm -f ready
 # EIP association and DNS connectivity can lag instance startup.
 for attempt in {1..30}; do
+  printf 'Installing Docker and OpenSSL (attempt %s/30)\n' "$attempt" >&2
   dnf install -y docker openssl && break
   sleep 10
 done
@@ -29,6 +30,7 @@ if [[ ! -f secrets.env ]]; then
 fi
 chmod 600 secrets.env public.env
 # public.env contains only validated Terraform-generated values.
+# shellcheck source=/dev/null
 source public.env
 printf '%s {\n reverse_proxy ghost:2368\n}\n' "$SITE_ADDRESS" > Caddyfile
 docker compose --env-file public.env --env-file secrets.env up -d --wait --wait-timeout 900

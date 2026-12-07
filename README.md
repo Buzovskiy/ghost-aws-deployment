@@ -119,8 +119,10 @@ Local checks:
 terraform fmt -check -recursive
 terraform -chdir=terraform init -backend=false
 terraform -chdir=terraform validate
-bash -n deploy.sh connect.sh tunnel.sh destroy.sh scripts/*.sh
-shellcheck deploy.sh connect.sh tunnel.sh destroy.sh scripts/*.sh
+for script in deploy.sh connect.sh tunnel.sh destroy.sh scripts/*.sh; do
+  bash -n "$script" || exit 1
+done
+shellcheck -x deploy.sh connect.sh tunnel.sh destroy.sh scripts/*.sh
 MYSQL_PASSWORD=validation MYSQL_ROOT_PASSWORD=validation PUBLIC_URL=http://localhost docker compose -f docker/compose.yml config --quiet
 ```
 
