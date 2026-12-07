@@ -17,7 +17,9 @@ until [[ "$(aws ssm describe-instance-information --region "$REGION" --filters "
   (( SECONDS < deadline )) || { echo "SSM registration timed out" >&2; exit 1; }
   sleep 10
 done
-command_id="$(aws ssm send-command --region "$REGION" --instance-ids "$INSTANCE_ID" --document-name AWS-RunShellScript --parameters '{"commands":["timeout 1200 cloud-init status --wait >/dev/null && test -f /opt/ghost/ready && cd /opt/ghost && docker compose --env-file public.env --env-file secrets.env up -d --wait --wait-timeout 120"],"executionTimeout":["1350"]}' --query 'Command.CommandId' --output text)"
+# Expand curl substitutions on the instance, not on the deployment machine.
+# shellcheck disable=SC2016
+command_id="$(aws ssm send-command --region "$REGION" --instance-ids "$INSTANCE_ID" --document-name AWS-RunShellScript --parameters '{"commands":["timeout 1200 cloud-init status --wait >/dev/null && test -f /opt/ghost/ready && cd /opt/ghost && docker compose --env-file public.env --env-file secrets.env up -d --wait --wait-timeout 120 && test $(curl -sS -o /dev/null -w %{http_code} --max-time 20 http://localhost:2368/ghost/) = 200 && test $(curl -sS -o /dev/null -w %{http_code} --max-time 20 http://localhost:2368/ghost/api/admin/authentication/setup/) = 200"],"executionTimeout":["1350"]}' --query 'Command.CommandId' --output text)"
 deadline=$((SECONDS + 1400))
 while :; do
   status="$(aws ssm get-command-invocation --region "$REGION" --command-id "$command_id" --instance-id "$INSTANCE_ID" --query Status --output text 2>/dev/null || true)"
@@ -29,7 +31,7 @@ while :; do
   sleep 10
 done
 curl --fail --location --retry 12 --retry-all-errors --retry-delay 10 --connect-timeout 10 --max-time 20 "$URL/" >/dev/null
-curl --fail --location --connect-timeout 10 --max-time 30 "$URL/ghost/" >/dev/null
-printf 'Instance: %s\nRegion: %s\nGhost: %s\nSetup/admin: %s/ghost/\n' "$INSTANCE_ID" "$REGION" "$URL" "$URL"
+bash "$ROOT/scripts/check-public.sh" "$URL"
+printf 'Instance: %s\nRegion: %s\nGhost: %s\nSetup/admin (open ./tunnel.sh first): http://localhost:2368/ghost/\n' "$INSTANCE_ID" "$REGION" "$URL"
 printf 'Session: aws ssm start-session --region %s --target %s\n' "$REGION" "$INSTANCE_ID"
 printf 'Tunnel: aws ssm start-session --region %s --target %s --document-name AWS-StartPortForwardingSession --parameters '\''{"portNumber":["2368"],"localPortNumber":["2368"]}'\''\n' "$REGION" "$INSTANCE_ID"

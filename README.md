@@ -37,13 +37,19 @@ Edit the ignored tfvars file or export Terraform variables such as
 Use x86_64 instance types. Environment variables do not override explicit tfvars.
 The script creates and automatically applies a saved plan: running it authorizes
 billable infrastructure. It polls SSM, cloud-init and container health, then
-checks the public website and admin route. Failures retain resources for inspection.
+checks the public blog, denied admin routes and private admin availability via SSM. Failures retain resources for inspection.
 
-Default access is HTTP at the printed Elastic IP URL. Visit the printed
-`/ghost/` URL promptly to create the owner account. HTTP does not protect login
-credentials: configure HTTPS before using real credentials or sensitive content.
-The public Ghost admin web route is separate from private host administration;
-this demonstration does not restrict that web route to SSM.
+The public blog remains available at the printed URL. Caddy denies `/ghost`
+and `/ghost/*` with 403, except `/ghost/api/content/*` (public, API-key
+authenticated Content API). This blocks owner registration, login, admin assets
+and Admin API access publicly. The separate Members API is unchanged.
+
+For initial owner registration, run `./tunnel.sh`, keep it open and visit
+**http://localhost:2368/ghost/**. Create the owner there. Always use that exact
+hostname and port for administration, including subsequent logins. Ghost's
+`admin__url` points there; the blog's canonical public URL stays unchanged.
+The SSM connection encrypts transport to AWS even though the loopback URL is HTTP.
+Anyone granted SSM access can reach setup, so restrict IAM access accordingly.
 
 For HTTPS, point a DNS A record at the Elastic IP, then configure the domain.
 For an initial domain deployment, arrange DNS while deployment waits (the IP is
@@ -58,10 +64,10 @@ and ports 80/443 must be reachable. Remove conflicting AAAA records.
 ./tunnel.sh
 ```
 
-The tunnel forwards localhost:2368 to the host's loopback Ghost listener using
-AWS-StartPortForwardingSession. Visit http://localhost:2368; Ghost may redirect
-to its configured canonical public URL, particularly with HTTPS. This demonstrates
-private port transport, not a separate private admin URL.
+The tunnel forwards localhost:2368 directly to Ghost, bypassing Caddy.
+Admin navigation, assets and API requests use the localhost admin origin.
+Public blog previews and content images may intentionally use the public blog URL.
+Do not change the local port without also changing Ghost's admin URL.
 
 Inside an SSM session:
 
@@ -128,7 +134,9 @@ MYSQL_PASSWORD=validation MYSQL_ROOT_PASSWORD=validation PUBLIC_URL=http://local
 
 Live acceptance checklist (requires an approved deployment; not performed here):
 
-- [ ] Public HTTP/HTTPS returns successfully, including /ghost/ owner setup.
+- [ ] Public blog returns successfully; public admin GET/POST routes return 403.
+- [ ] Through the tunnel, create the owner, log out/in, upload and edit a post.
+- [ ] Browser Network panel shows admin assets, setup, session and authenticated API requests at localhost:2368 with no public redirects.
 - [ ] EC2 appears Online in Systems Manager.
 - [ ] ./connect.sh opens a session; ./tunnel.sh forwards port 2368.
 - [ ] Security group and external scan confirm 22, 3306 and 2368 are closed.
@@ -142,3 +150,53 @@ References: [Ghost hosting requirements](https://docs.ghost.org/hosting/),
 [Compose readiness ordering](https://docs.docker.com/compose/how-tos/startup-order/),
 [Terraform EC2 resource](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/instance),
 [AWS sessions and port forwarding](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-sessions-start.html).
+
+## Update the existing eu-west-3 deployment without replacement
+
+Do not run Terraform apply for this application update. User Data only initializes
+new instances; changing its embedded files can otherwise trigger an EC2 stop/start
+without applying the new application configuration. Infrastructure definitions,
+volumes, `public.env` and `secrets.env` are unchanged. Keep your existing tfvars/state.
+Back up application data first using your normal backup procedure.
+
+From the repository root, the following commands deliver only the updated Compose
+file and bootstrap script through SSM (no credentials are included). Bootstrap
+validates/reloads the Caddy restriction before recreating Ghost with its new admin
+URL. It does not delete volumes or regenerate existing passwords. Expect a brief
+application interruption. If it fails, leave the public restriction in place and
+inspect the SSM output; do not destroy resources.
+
+```bash
+INSTANCE_ID="$(terraform -chdir=terraform output -raw instance_id)"
+REGION="$(terraform -chdir=terraform output -raw region)"
+test "$REGION" = eu-west-3 || { echo "Unexpected region"; exit 1; }
+payload="$(mktemp)"
+printf '{"commands":["set -eu; umask 077; cd /opt/ghost; printf %%s %s | base64 -d > compose.yml; printf %%s %s | base64 -d > bootstrap.sh; bash bootstrap.sh"],"executionTimeout":["1800"]}'   "$(base64 -w0 docker/compose.yml)" "$(base64 -w0 scripts/bootstrap.sh)" > "$payload"
+COMMAND_ID="$(aws ssm send-command --region "$REGION" --instance-ids "$INSTANCE_ID"   --document-name AWS-RunShellScript --parameters "file://$payload"   --query Command.CommandId --output text)"
+rm -f "$payload"
+echo "$COMMAND_ID"
+# Poll this command until Status is Success (bootstrap can take several minutes):
+aws ssm get-command-invocation --region "$REGION" --instance-id "$INSTANCE_ID" --command-id "$COMMAND_ID"
+```
+
+These upload commands use GNU base64 (Linux). Do not use `docker compose down -v`.
+For future instances, Terraform automatically delivers the same updated files.
+
+After Success:
+
+```bash
+./scripts/check-public.sh "$(terraform -chdir=terraform output -raw public_url)"
+./tunnel.sh
+# In another terminal, with the tunnel running:
+curl --fail --max-time 20 -o /dev/null http://localhost:2368/ghost/
+curl --fail --max-time 20 http://localhost:2368/ghost/api/admin/authentication/setup/
+# No -L: neither response should redirect to the public endpoint.
+```
+
+Finish the browser checklist above. Authentication is intentionally not automated
+against a live owner account. Public Content API verification uses the missing-key
+JSON 403 response; additionally test with your existing Content API key if integrations
+use it. SSM availability alone does not prove a browser login works.
+
+Configuration references: [Ghost admin URL](https://docs.ghost.org/config#admin-url)
+and [Caddy matchers](https://caddyserver.com/docs/caddyfile/matchers).

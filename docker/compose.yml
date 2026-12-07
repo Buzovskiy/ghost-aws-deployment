@@ -23,6 +23,7 @@ services:
         condition: service_healthy
     environment:
       url: ${PUBLIC_URL:?required}
+      admin__url: http://localhost:2368
       database__client: mysql
       database__connection__host: db
       database__connection__user: ghost

@@ -32,6 +32,24 @@ chmod 600 secrets.env public.env
 # public.env contains only validated Terraform-generated values.
 # shellcheck source=/dev/null
 source public.env
-printf '%s {\n reverse_proxy ghost:2368\n}\n' "$SITE_ADDRESS" > Caddyfile
+# Write in place so an existing bind mount sees the updated file.
+{
+  printf '%s {\n' "$SITE_ADDRESS"
+  cat <<'CADDY'
+  @admin {
+    path /ghost /ghost/*
+    not path /ghost/api/content/*
+  }
+  respond @admin "Ghost Admin requires the SSM tunnel." 403
+  reverse_proxy ghost:2368
+}
+CADDY
+} > Caddyfile
+# Validate before starting/reloading the public proxy.
+docker compose --env-file public.env --env-file secrets.env run --rm --no-deps proxy caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+# Apply the restriction before restarting Ghost on an existing installation.
+if docker compose --env-file public.env --env-file secrets.env ps --status running --services | grep -qx proxy; then
+  docker compose --env-file public.env --env-file secrets.env exec -T proxy caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile
+fi
 docker compose --env-file public.env --env-file secrets.env up -d --wait --wait-timeout 900
 touch ready
