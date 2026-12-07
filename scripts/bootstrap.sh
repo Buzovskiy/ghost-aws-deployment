@@ -41,6 +41,12 @@ source public.env
     not path /ghost/api/content/*
   }
   respond @admin "Ghost Admin requires the SSM tunnel." 403
+  # Ghost mounts Content API on the admin origin. Override only this route.
+  reverse_proxy /ghost/api/content/* ghost:2368 {
+    header_up Host localhost:2368
+    header_up X-Forwarded-Host localhost:2368
+    header_up X-Forwarded-Proto http
+  }
   reverse_proxy ghost:2368
 }
 CADDY

@@ -44,6 +44,15 @@ and `/ghost/*` with 403, except `/ghost/api/content/*` (public, API-key
 authenticated Content API). This blocks owner registration, login, admin assets
 and Admin API access publicly. The separate Members API is unchanged.
 
+Ghost also mounts the Content API on its admin origin. Caddy overrides
+`Host` and `X-Forwarded-Host` to `localhost:2368` **only** for
+`/ghost/api/content/*`. A Host-only override still returns 404 with Ghost 5.130.5.
+The route also sets `X-Forwarded-Proto: http` to match that private origin
+(HTTPS forwarding did not cause a redirect in local tests). These are upstream
+headers, not changes to the visitor's connection or canonical blog URL.
+Admin denials run before proxying and do not depend on client Host headers.
+The general blog proxy and private admin URL remain unchanged.
+
 For initial owner registration, run `./tunnel.sh`, keep it open and visit
 **http://localhost:2368/ghost/**. Create the owner there. Always use that exact
 hostname and port for administration, including subsequent logins. Ghost's
@@ -161,8 +170,9 @@ Back up application data first using your normal backup procedure.
 
 From the repository root, the following commands deliver only the updated Compose
 file and bootstrap script through SSM (no credentials are included). Bootstrap
-validates/reloads the Caddy restriction before recreating Ghost with its new admin
-URL. It does not delete volumes or regenerate existing passwords. Expect a brief
+validates/reloads the Caddy rules before reconciling the Compose services.
+For the Content API routing fix, Compose is unchanged: only Caddy needs its new
+routing rules, and healthy application containers are retained. It does not delete volumes or regenerate existing passwords. Expect a brief
 application interruption. If it fails, leave the public restriction in place and
 inspect the SSM output; do not destroy resources.
 
