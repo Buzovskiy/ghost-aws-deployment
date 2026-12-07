@@ -4,6 +4,11 @@
 *.tfvars
 !*.tfvars.example
 *.tfplan
+*.plan
+*.log
+.aws/
+*.pem
+*.key
 .env
 *.env
 *.tmp
