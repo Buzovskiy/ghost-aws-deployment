@@ -1,0 +1,5 @@
+region = "eu-west-1"
+project_name = "ghost-demo"
+instance_type = "t3.small"
+disk_size = 30
+# domain = "blog.example.com"

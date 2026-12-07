@@ -1,0 +1,9 @@
+.idea/
+**/.terraform/
+*.tfstate*
+*.tfvars
+!*.tfvars.example
+*.tfplan
+.env
+*.env
+*.tmp
